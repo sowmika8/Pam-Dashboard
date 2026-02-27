@@ -11,10 +11,11 @@ stages:
 #   CLOUDFRONT_DISTRIBUTION_ID - (optional, add later when CloudFront is set up)
 
 # ── Build Stage ────────────────────────────────────────────────────────────────
-# Triggered only when changes are merged into feature/frontend-app
 build:
   stage: build
   image: node:18-alpine
+  tags:
+    - juno-labs-3        # ← matches the shared instance runner
   only:
     - feature/frontend-app
   cache:
@@ -35,26 +36,22 @@ build:
     expire_in: 1 hour
 
 # ── Deploy Stage ───────────────────────────────────────────────────────────────
-# Runs after build succeeds — syncs build folder to S3
 deploy:
   stage: deploy
   image: amazon/aws-cli:latest
+  tags:
+    - juno-labs-3        # ← matches the shared instance runner
   only:
     - feature/frontend-app
   needs:
     - build
   before_script:
-    # Map team's variable naming convention to standard AWS CLI env vars
     - export AWS_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID_DEV
     - export AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY_DEV
     - export AWS_DEFAULT_REGION=$AWS_DEFAULT_REGION_DEV
   script:
     - echo "Deploying to S3 bucket $AWS_APP_HOST_S3_BUCKET_DEV..."
-
-    # Sync build folder to S3
     - aws s3 sync frontend/build/ s3://$AWS_APP_HOST_S3_BUCKET_DEV --delete
-
-    # Invalidate CloudFront cache (skipped if CLOUDFRONT_DISTRIBUTION_ID is not set)
     - |
       if [ -n "$CLOUDFRONT_DISTRIBUTION_ID" ]; then
         echo "Invalidating CloudFront cache..."
@@ -62,5 +59,4 @@ deploy:
       else
         echo "No CloudFront distribution set — skipping invalidation."
       fi
-
-    - echo "Deployment complete! App is live at http://$AWS_APP_HOST_S3_BUCKET_DEV.s3-website-$AWS_DEFAULT_REGION_DEV.amazonaws.com"
+    - echo "Deployment complete!"
