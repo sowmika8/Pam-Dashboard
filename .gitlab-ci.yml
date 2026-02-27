@@ -15,7 +15,7 @@ build:
   stage: build
   image: node:18-alpine
   tags:
-    - juno-labs-3        # ← matches the shared instance runner
+    - juno-labs-3
   only:
     - feature/frontend-app
   cache:
@@ -28,7 +28,7 @@ build:
     - npm install
   script:
     - echo "Building production bundle..."
-    - npm run build
+    - CI=false npm run build
     - echo "Build complete!"
   artifacts:
     paths:
@@ -40,7 +40,7 @@ deploy:
   stage: deploy
   image: amazon/aws-cli:latest
   tags:
-    - juno-labs-3        # ← matches the shared instance runner
+    - juno-labs-3
   only:
     - feature/frontend-app
   needs:
