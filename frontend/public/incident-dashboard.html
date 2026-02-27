@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Incident Analytics Dashboard | PAM Help Desk</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --header-bg: #1E3A5F;
+      --orange: #F39C12;
+      --light-blue: #2874A6;
+      --red: #E74C3C;
+      --green: #27AE60;
+      --purple: #8E44AD;
+      --dark-green: #27AE60;
+      --light-green: #58D68D;
+      --yellow: #F1C40F;
+      --card-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+      --card-shadow-hover: 0 4px 12px rgba(0, 0, 0, 0.12);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Inter', Arial, sans-serif;
+      background: #f0f2f5;
+      color: #333;
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    /* PAM Header */
+    header {
+      background: var(--header-bg);
+      color: white;
+      padding: 0.75rem 2rem 1rem;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+    }
+    .header-inner {
+      max-width: 1400px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    .header-left {
+      display: flex;
+      align-items: baseline;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+    header h1 {
+      font-size: 1.35rem;
+      font-weight: 700;
+    }
+    .header-date {
+      font-size: 0.875rem;
+      opacity: 0.9;
+    }
+    .header-nav {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    .header-nav a {
+      color: rgba(255,255,255,0.95);
+      text-decoration: none;
+      font-size: 0.875rem;
+      padding: 0.35rem 0.6rem;
+      border-radius: 4px;
+      transition: background 0.2s;
+    }
+    .header-nav a:hover {
+      background: rgba(255,255,255,0.15);
+    }
+    .header-nav a.active {
+      background: rgba(255,255,255,0.2);
+      font-weight: 500;
+    }
+
+    main {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 1.5rem 2rem 2rem;
+    }
+
+    /* Filters */
+    .filters-bar {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      margin-bottom: 1.25rem;
+      flex-wrap: wrap;
+    }
+    .filters-bar label {
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: #555;
+    }
+    .filters-bar select {
+      padding: 0.5rem 2rem 0.5rem 0.75rem;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      font: inherit;
+      font-size: 0.875rem;
+      background: white;
+      cursor: pointer;
+    }
+    .custom-range {
+      display: none;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .custom-range.visible { display: flex; }
+    .custom-range button {
+      padding: 0.5rem 1rem;
+      background: var(--header-bg);
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .custom-range button:hover { opacity: 0.9; }
+    .custom-range input[type="text"] {
+      padding: 0.5rem 0.75rem;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      width: 90px;
+    }
+
+    /* KPI Cards */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    @media (max-width: 1200px) {
+      .kpi-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+    @media (max-width: 768px) {
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 480px) {
+      .kpi-grid { grid-template-columns: 1fr; }
+    }
+
+    .kpi-card {
+      background: white;
+      border-radius: 8px;
+      padding: 1.25rem;
+      box-shadow: var(--card-shadow);
+      transition: box-shadow 0.2s ease;
+    }
+    .kpi-card:hover {
+      box-shadow: var(--card-shadow-hover);
+    }
+    .kpi-card h3 {
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+      color: #666;
+      margin-bottom: 0.5rem;
+    }
+    .kpi-card .value-row {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+    .kpi-card .value {
+      font-size: 1.75rem;
+      font-weight: 700;
+    }
+    .kpi-card .trend {
+      font-size: 1.25rem;
+      line-height: 1;
+    }
+    .kpi-card .trend.up { color: var(--green); }
+    .kpi-card .trend.down { color: var(--red); }
+    .kpi-card.kpi-dark-blue .value { color: var(--header-bg); }
+    .kpi-card.kpi-green .value { color: var(--green); }
+    .kpi-card.kpi-red .value { color: var(--red); }
+    .kpi-card.kpi-purple .value { color: var(--purple); }
+    .kpi-card.kpi-orange .value { color: var(--orange); }
+
+    /* Charts row */
+    .charts-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+    @media (max-width: 900px) {
+      .charts-row { grid-template-columns: 1fr; }
+    }
+
+    .chart-card {
+      background: white;
+      border-radius: 8px;
+      padding: 1.25rem;
+      box-shadow: var(--card-shadow);
+    }
+    .chart-card h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--header-bg);
+      margin-bottom: 1rem;
+    }
+    .chart-container {
+      position: relative;
+      height: 320px;
+    }
+
+    /* Table */
+    .table-card {
+      background: white;
+      border-radius: 8px;
+      padding: 1.25rem;
+      box-shadow: var(--card-shadow);
+      overflow-x: auto;
+    }
+    .table-card h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--header-bg);
+      margin-bottom: 1rem;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.875rem;
+    }
+    th, td {
+      padding: 0.6rem 0.75rem;
+      text-align: right;
+      border-bottom: 1px solid #eee;
+    }
+    th {
+      font-weight: 600;
+      color: var(--header-bg);
+      background: #f8f9fa;
+      text-align: right;
+    }
+    th:first-child, td:first-child {
+      text-align: left;
+      position: sticky;
+      left: 0;
+      background: white;
+    }
+    th:first-child { background: #f8f9fa; }
+    tr:hover td { background: #f8fafc; }
+    tr:hover td:first-child { background: #f8fafc; }
+    tr.total-row td {
+      font-weight: 600;
+      background: #f0f4f8;
+    }
+    tr.total-row td:first-child { background: #f0f4f8; }
+
+    /* Status badges */
+    .badge {
+      display: inline-block;
+      padding: 0.2rem 0.5rem;
+      border-radius: 4px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .badge-high { background: #FADBD8; color: #C0392B; }
+    .badge-medium { background: #FCF3CF; color: #9A7D0A; }
+    .badge-low { background: #D5F5E3; color: #1E8449; }
+
+    /* Footer */
+    footer {
+      text-align: center;
+      padding: 1.5rem 2rem;
+      color: #666;
+      font-size: 0.8125rem;
+      margin-top: 1rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div class="header-left">
+        <h1>PAM Help Desk – Incident Analytics</h1>
+        <span class="header-date" id="headerDate"></span>
+      </div>
+      <nav class="header-nav">
+        <a href="/">Dashboard</a>
+        <a href="/incident-dashboard.html" class="active">Incident Analytics</a>
+        <a href="/reports.html">Reports</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- Date range filter -->
+    <section class="filters-bar">
+      <label for="dateRange">Date range:</label>
+      <select id="dateRange">
+        <option value="7">Last 7 days</option>
+        <option value="14">Last 14 days</option>
+        <option value="30">Last 30 days</option>
+        <option value="all">All data</option>
+        <option value="custom">Custom range</option>
+      </select>
+      <div class="custom-range" id="customRange">
+        <input type="text" id="customFrom" placeholder="MM/DD" title="From (e.g. 12/15)">
+        <span>to</span>
+        <input type="text" id="customTo" placeholder="MM/DD" title="To (e.g. 12/31)">
+        <button type="button" id="applyCustom">Apply</button>
+      </div>
+    </section>
+
+    <!-- KPI Cards -->
+    <section class="kpi-grid">
+      <div class="kpi-card kpi-dark-blue">
+        <h3>Total Incidents Opened</h3>
+        <div class="value-row"><span class="value" id="kpi-opened">—</span><span class="trend" id="trend-opened"></span></div>
+      </div>
+      <div class="kpi-card kpi-green">
+        <h3>Total Incidents Resolved</h3>
+        <div class="value-row"><span class="value" id="kpi-resolved">—</span><span class="trend" id="trend-resolved"></span></div>
+      </div>
+      <div class="kpi-card kpi-red">
+        <h3>Total Incidents Unresolved</h3>
+        <div class="value-row"><span class="value" id="kpi-unresolved">—</span><span class="trend" id="trend-unresolved"></span></div>
+      </div>
+      <div class="kpi-card kpi-purple">
+        <h3>Total Interactions</h3>
+        <div class="value-row"><span class="value" id="kpi-interactions">—</span><span class="trend" id="trend-interactions"></span></div>
+      </div>
+      <div class="kpi-card kpi-orange">
+        <h3>Total Password Resets</h3>
+        <div class="value-row"><span class="value" id="kpi-pw-resets">—</span><span class="trend" id="trend-pw-resets"></span></div>
+      </div>
+      <div class="kpi-card kpi-dark-blue">
+        <h3>PW Reset Running Total</h3>
+        <div class="value-row"><span class="value" id="kpi-pw-running">—</span><span class="trend" id="trend-pw-running"></span></div>
+      </div>
+    </section>
+
+    <!-- Charts -->
+    <section class="charts-row">
+      <div class="chart-card">
+        <h2>Daily Incident Volume</h2>
+        <div class="chart-container">
+          <canvas id="chartIncidentVolume"></canvas>
+        </div>
+      </div>
+      <div class="chart-card">
+        <h2>Daily Request Volume</h2>
+        <div class="chart-container">
+          <canvas id="chartRequestVolume"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Summary Table -->
+    <section class="table-card">
+      <h2>Summary by Date</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Incidents Opened</th>
+            <th>Incidents Resolved</th>
+            <th>Incidents Unresolved</th>
+            <th>Status</th>
+            <th>Interactions</th>
+            <th>Password Resets</th>
+            <th>AD PW Resets</th>
+            <th>WellSky PW Resets</th>
+          </tr>
+        </thead>
+        <tbody id="summaryTableBody"></tbody>
+        <tfoot>
+          <tr class="total-row" id="tableTotalRow">
+            <td>Total</td>
+            <td id="tot-opened">—</td>
+            <td id="tot-resolved">—</td>
+            <td id="tot-unresolved">—</td>
+            <td id="tot-status"></td>
+            <td id="tot-interactions">—</td>
+            <td id="tot-pw">—</td>
+            <td id="tot-ad">—</td>
+            <td id="tot-wellsky">—</td>
+          </tr>
+        </tfoot>
+      </table>
+    </section>
+  </main>
+
+  <footer>
+    Incident Analytics Dashboard · PAM Help Desk · Data for display only
+  </footer>
+
+  <script>
+    // Full sample data (hardcoded; will connect to API later)
+    const dates = ["12/15", "12/16", "12/17", "12/18", "12/19", "12/20", "12/21", "12/22", "12/23", "12/24", "12/25", "12/26", "12/27", "12/28", "12/29", "12/30", "12/31"];
+    const incidents_opened   = [65, 55, 53, 50, 6,  5,  44, 50, 16, 3,  18, 24, 14, 43, 40, 35, 28];
+    const incidents_resolved = [40, 35, 42, 30, 5,  2,  53, 33, 31, 3,  16, 19, 10, 35, 29, 20, 15];
+    const interactions       = [272,273,266,254,114,118,312,303,216,80, 209,113,122,288,200,180,150];
+    const pw_reset_requests  = [90, 65, 68, 59, 44, 52, 98, 95, 70, 38, 102,18, 38, 87, 75, 60, 55];
+    const wellsky_pw         = [29, 20, 20, 26, 29, 29, 49, 32, 25, 22, 34, 8,  13, 29, 25, 18, 20];
+    const wellsky_rehab_pw   = [1,  1,  3,  1,  0,  0,  2,  3,  0,  0,  2,  0,  1,  1,  0,  1,  0];
+    const ad_pw              = [60, 44, 45, 32, 15, 21, 47, 59, 45, 16, 65, 10, 24, 57, 50, 40, 35];
+    const tigerconnect_pw    = [0,  0,  0,  0,  0,  2,  0,  1,  0,  0,  1,  0,  0,  0,  0,  0,  0];
+    const other_pw           = [0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0];
+
+    const sum = (arr) => arr.reduce((a, b) => a + b, 0);
+    const slice = (arr, idx) => idx.length ? idx.map(i => arr[i]) : arr;
+
+    // Parse "MM/DD" to comparable number (month*32+day)
+    function parseDateKey(s) {
+      const [m, d] = s.split('/').map(Number);
+      return (m || 0) * 32 + (d || 0);
+    }
+    function inRange(dateStr, fromKey, toKey) {
+      const k = parseDateKey(dateStr);
+      return k >= fromKey && k <= toKey;
+    }
+
+    let chartIncident, chartRequest;
+    let currentIndices = null; // null = all
+
+    function getFilteredIndices() {
+      const sel = document.getElementById('dateRange').value;
+      const n = dates.length;
+      if (sel === 'custom') return 'custom';
+      if (sel === 'all') return null;
+      const k = Math.min(parseInt(sel, 10) || 7, n);
+      return Array.from({ length: k }, (_, i) => n - 1 - i).reverse();
+    }
+
+    function getIndices() {
+      if (currentIndices === 'custom') {
+        const fromStr = (document.getElementById('customFrom').value || '').trim();
+        const toStr = (document.getElementById('customTo').value || '').trim();
+        if (!fromStr || !toStr) return null;
+        const fromKey = parseDateKey(fromStr);
+        const toKey = parseDateKey(toStr);
+        const out = [];
+        dates.forEach((d, i) => { if (inRange(d, fromKey, toKey)) out.push(i); });
+        return out.length ? out : null;
+      }
+      if (Array.isArray(currentIndices)) return currentIndices;
+      return null; // all data
+    }
+
+    function filteredData() {
+      const idx = getIndices();
+      const i = idx || dates.map((_, j) => j);
+      return {
+        dates: i.map(j => dates[j]),
+        incidents_opened: slice(incidents_opened, i),
+        incidents_resolved: slice(incidents_resolved, i),
+        interactions: slice(interactions, i),
+        pw_reset_requests: slice(pw_reset_requests, i),
+        wellsky_pw: slice(wellsky_pw, i),
+        wellsky_rehab_pw: slice(wellsky_rehab_pw, i),
+        ad_pw: slice(ad_pw, i),
+        tigerconnect_pw: slice(tigerconnect_pw, i),
+        other_pw: slice(other_pw, i),
+        dailyPwResets: i.map(j => wellsky_pw[j] + wellsky_rehab_pw[j] + ad_pw[j] + tigerconnect_pw[j] + other_pw[j]),
+        wellskyTotal: i.map(j => wellsky_pw[j] + wellsky_rehab_pw[j]),
+      };
+    }
+
+    function trend(thisVal, lastVal) {
+      if (lastVal == null || lastVal === undefined) return '';
+      if (thisVal > lastVal) return '<span class="trend up">↑</span>';
+      if (thisVal < lastVal) return '<span class="trend down">↓</span>';
+      return '';
+    }
+
+    function updateKPIs(d) {
+      const n = d.dates.length;
+      const thisWeekN = Math.min(7, Math.floor(n / 2));
+      const lastWeekN = n - thisWeekN;
+      const thisWeek = {
+        opened: sum(d.incidents_opened.slice(-thisWeekN)),
+        resolved: sum(d.incidents_resolved.slice(-thisWeekN)),
+        interactions: sum(d.interactions.slice(-thisWeekN)),
+        pw: sum(d.dailyPwResets.slice(-thisWeekN)),
+      };
+      const lastWeek = lastWeekN > 0 ? {
+        opened: sum(d.incidents_opened.slice(0, lastWeekN)),
+        resolved: sum(d.incidents_resolved.slice(0, lastWeekN)),
+        interactions: sum(d.interactions.slice(0, lastWeekN)),
+        pw: sum(d.dailyPwResets.slice(0, lastWeekN)),
+      } : { opened: 0, resolved: 0, interactions: 0, pw: 0 };
+
+      const totalOpened = sum(d.incidents_opened);
+      const totalResolved = sum(d.incidents_resolved);
+      const totalUnresolved = totalOpened - totalResolved;
+      const totalInteractions = sum(d.interactions);
+      const totalPw = sum(d.dailyPwResets);
+
+      document.getElementById('kpi-opened').textContent = totalOpened.toLocaleString();
+      document.getElementById('kpi-resolved').textContent = totalResolved.toLocaleString();
+      document.getElementById('kpi-unresolved').textContent = totalUnresolved.toLocaleString();
+      document.getElementById('kpi-interactions').textContent = totalInteractions.toLocaleString();
+      document.getElementById('kpi-pw-resets').textContent = totalPw.toLocaleString();
+      document.getElementById('kpi-pw-running').textContent = totalPw.toLocaleString();
+
+      document.getElementById('trend-opened').innerHTML = trend(thisWeek.opened, lastWeek.opened);
+      document.getElementById('trend-resolved').innerHTML = trend(thisWeek.resolved, lastWeek.resolved);
+      document.getElementById('trend-unresolved').innerHTML = trend(thisWeek.opened - thisWeek.resolved, lastWeek.opened - lastWeek.resolved);
+      document.getElementById('trend-interactions').innerHTML = trend(thisWeek.interactions, lastWeek.interactions);
+      document.getElementById('trend-pw-resets').innerHTML = trend(thisWeek.pw, lastWeek.pw);
+      document.getElementById('trend-pw-running').innerHTML = trend(thisWeek.pw, lastWeek.pw);
+    }
+
+    function statusBadge(totalUnresolved) {
+      if (totalUnresolved > 200) return '<span class="badge badge-high">High</span>';
+      if (totalUnresolved >= 100) return '<span class="badge badge-medium">Medium</span>';
+      return '<span class="badge badge-low">Low</span>';
+    }
+
+    function rowBadge(unresolved) {
+      if (unresolved > 200) return '<span class="badge badge-high">High</span>';
+      if (unresolved >= 100) return '<span class="badge badge-medium">Medium</span>';
+      return '<span class="badge badge-low">Low</span>';
+    }
+
+    function updateTable(d) {
+      const tbody = document.getElementById('summaryTableBody');
+      tbody.innerHTML = '';
+      const totalOpened = sum(d.incidents_opened);
+      const totalResolved = sum(d.incidents_resolved);
+      const totalUnresolved = totalOpened - totalResolved;
+
+      d.dates.forEach((date, i) => {
+        const unresolved = d.incidents_opened[i] - d.incidents_resolved[i];
+        const row = document.createElement('tr');
+        row.innerHTML = `
+          <td>${date}</td>
+          <td>${d.incidents_opened[i]}</td>
+          <td>${d.incidents_resolved[i]}</td>
+          <td>${unresolved}</td>
+          <td>${rowBadge(unresolved)}</td>
+          <td>${d.interactions[i]}</td>
+          <td>${d.dailyPwResets[i]}</td>
+          <td>${d.ad_pw[i]}</td>
+          <td>${d.wellskyTotal[i]}</td>
+        `;
+        tbody.appendChild(row);
+      });
+
+      document.getElementById('tot-opened').textContent = totalOpened.toLocaleString();
+      document.getElementById('tot-resolved').textContent = totalResolved.toLocaleString();
+      document.getElementById('tot-unresolved').textContent = totalUnresolved.toLocaleString();
+      document.getElementById('tot-status').innerHTML = statusBadge(totalUnresolved);
+      document.getElementById('tot-interactions').textContent = sum(d.interactions).toLocaleString();
+      document.getElementById('tot-pw').textContent = sum(d.dailyPwResets).toLocaleString();
+      document.getElementById('tot-ad').textContent = sum(d.ad_pw).toLocaleString();
+      document.getElementById('tot-wellsky').textContent = sum(d.wellskyTotal).toLocaleString();
+    }
+
+    const tooltipOptions = {
+      callbacks: {
+        label: function(ctx) {
+          const v = ctx.raw;
+          const label = (ctx.dataset.label || '') + ': ';
+          return label + (typeof v === 'number' ? v.toLocaleString() : v);
+        }
+      }
+    };
+
+    function updateCharts(d) {
+      if (chartIncident) {
+        chartIncident.data.labels = d.dates;
+        chartIncident.data.datasets[0].data = d.incidents_opened;
+        chartIncident.data.datasets[1].data = d.incidents_resolved;
+        chartIncident.update();
+      }
+      if (chartRequest) {
+        chartRequest.data.labels = d.dates;
+        chartRequest.data.datasets[0].data = d.wellsky_pw;
+        chartRequest.data.datasets[1].data = d.wellsky_rehab_pw;
+        chartRequest.data.datasets[2].data = d.ad_pw;
+        chartRequest.data.datasets[3].data = d.tigerconnect_pw;
+        chartRequest.data.datasets[4].data = d.other_pw;
+        chartRequest.data.datasets[5].data = d.pw_reset_requests;
+        chartRequest.update();
+      }
+    }
+
+    function refresh() {
+      const idx = getFilteredIndices();
+      if (idx === 'custom') {
+        currentIndices = 'custom';
+      } else if (Array.isArray(idx)) {
+        currentIndices = idx;
+      } else {
+        currentIndices = null;
+      }
+
+      const d = filteredData();
+      if (!d.dates.length) {
+        d.dates = dates;
+        d.incidents_opened = incidents_opened;
+        d.incidents_resolved = incidents_resolved;
+        d.interactions = interactions;
+        d.pw_reset_requests = pw_reset_requests;
+        d.wellsky_pw = wellsky_pw;
+        d.wellsky_rehab_pw = wellsky_rehab_pw;
+        d.ad_pw = ad_pw;
+        d.tigerconnect_pw = tigerconnect_pw;
+        d.other_pw = other_pw;
+        d.dailyPwResets = dates.map((_, i) => wellsky_pw[i] + wellsky_rehab_pw[i] + ad_pw[i] + tigerconnect_pw[i] + other_pw[i]);
+        d.wellskyTotal = wellsky_pw.map((w, i) => w + wellsky_rehab_pw[i]);
+      }
+      updateKPIs(d);
+      updateTable(d);
+      updateCharts(d);
+    }
+
+    // Header date
+    document.getElementById('headerDate').textContent = new Date().toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
+
+    // Custom range visibility
+    document.getElementById('dateRange').addEventListener('change', function() {
+      const isCustom = this.value === 'custom';
+      document.getElementById('customRange').classList.toggle('visible', isCustom);
+      if (isCustom) currentIndices = 'custom';
+      else refresh();
+    });
+
+    document.getElementById('applyCustom').addEventListener('click', function() {
+      currentIndices = 'custom';
+      refresh();
+    });
+
+    // Initial data for charts (all)
+    const d0 = filteredData();
+    if (!d0.dates.length) {
+      d0.dates = dates;
+      d0.incidents_opened = incidents_opened;
+      d0.incidents_resolved = incidents_resolved;
+      d0.interactions = interactions;
+      d0.pw_reset_requests = pw_reset_requests;
+      d0.wellsky_pw = wellsky_pw;
+      d0.wellsky_rehab_pw = wellsky_rehab_pw;
+      d0.ad_pw = ad_pw;
+      d0.tigerconnect_pw = tigerconnect_pw;
+      d0.other_pw = other_pw;
+      d0.dailyPwResets = dates.map((_, i) => wellsky_pw[i] + wellsky_rehab_pw[i] + ad_pw[i] + tigerconnect_pw[i] + other_pw[i]);
+      d0.wellskyTotal = wellsky_pw.map((w, i) => w + wellsky_rehab_pw[i]);
+    }
+
+    chartIncident = new Chart(document.getElementById('chartIncidentVolume'), {
+      type: 'bar',
+      data: {
+        labels: d0.dates,
+        datasets: [
+          { label: 'Incidents Opened', data: d0.incidents_opened, backgroundColor: '#1E3A5F' },
+          { label: 'Incidents Resolved', data: d0.incidents_resolved, backgroundColor: '#F39C12' }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom' },
+          tooltip: tooltipOptions
+        },
+        scales: {
+          x: { grid: { display: false }, ticks: { maxRotation: 45, font: { size: 11 } } },
+          y: { beginAtZero: true, grid: { color: 'rgba(0,0,0,0.06)' }, ticks: { font: { size: 11 } } }
+        }
+      }
+    });
+
+    chartRequest = new Chart(document.getElementById('chartRequestVolume'), {
+      type: 'bar',
+      data: {
+        labels: d0.dates,
+        datasets: [
+          { label: 'WellSky PW Resets', data: d0.wellsky_pw, backgroundColor: '#F39C12', stack: 'pw', yAxisID: 'y' },
+          { label: 'WellSky Rehab PW Resets', data: d0.wellsky_rehab_pw, backgroundColor: '#27AE60', stack: 'pw', yAxisID: 'y' },
+          { label: 'AD PW Resets', data: d0.ad_pw, backgroundColor: '#2874A6', stack: 'pw', yAxisID: 'y' },
+          { label: 'TigerConnect PW Resets', data: d0.tigerconnect_pw, backgroundColor: '#8E44AD', stack: 'pw', yAxisID: 'y' },
+          { label: 'Other PW Resets', data: d0.other_pw, backgroundColor: '#58D68D', stack: 'pw', yAxisID: 'y' },
+          { label: 'Password Reset Requests', data: d0.pw_reset_requests, type: 'line', borderColor: '#1E3A5F', backgroundColor: 'transparent', borderWidth: 2, tension: 0.2, pointRadius: 3, pointBackgroundColor: '#1E3A5F', yAxisID: 'y1' }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom' },
+          tooltip: tooltipOptions
+        },
+        scales: {
+          x: { grid: { display: false }, ticks: { maxRotation: 45, font: { size: 11 } } },
+          y: { type: 'linear', position: 'left', beginAtZero: true, grid: { color: 'rgba(0,0,0,0.06)' }, ticks: { font: { size: 11 } } },
+          y1: { type: 'linear', position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, ticks: { font: { size: 11 } } }
+        }
+      }
+    });
+
+    refresh();
+  </script>
+</body>
+</html>

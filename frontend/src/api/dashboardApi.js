@@ -3,6 +3,12 @@
  * Base URL: https://zq82tk4jh7.execute-api.us-west-2.amazonaws.com/dev/analytics
  * All requests are GET. The `action` query parameter is always required.
  *
+ * Backend must query Glue catalog: database pam_analytics_db only.
+ * Tables: pam_agent_events, pam_ct_records (partitioned).
+ * Views: pam_ae_flattened, pam_agent_summary, pam_call_summary_metrics,
+ *        pam_ctr_flattened, pam_intraday_intervals.
+ * See docs/ANALYTICS_CATALOG.md for action → view mapping.
+ *
  * Actions: get_callsummary_kpi | get_agent_kpi | get_intraday_kpi |
  *          get_agent_events | get_ctr_records
  * All response values in data[] are strings — parse to numbers where needed.
@@ -13,18 +19,20 @@ const BASE_URL = ENV_BASE;
 
 /**
  * Build URL with required action and optional filters.
+ * All values are sent as strings to avoid Athena TYPE_MISMATCH (varchar = integer)
+ * when the backend builds SQL from query params.
  * @param {string} action - e.g. 'get_callsummary_kpi', 'get_agent_events'
  * @param {{ start_date?: string, end_date?: string, limit?: number, agent?: string, queue?: string }} params
  * @returns {string}
  */
 export function getApiUrl(action, params = {}) {
   const search = new URLSearchParams();
-  search.set('action', action);
-  if (params.start_date) search.set('start_date', params.start_date);
-  if (params.end_date) search.set('end_date', params.end_date);
+  search.set('action', String(action));
+  if (params.start_date != null && params.start_date !== '') search.set('start_date', String(params.start_date));
+  if (params.end_date != null && params.end_date !== '') search.set('end_date', String(params.end_date));
   if (params.limit != null) search.set('limit', String(params.limit));
-  if (params.agent) search.set('agent', params.agent);
-  if (params.queue) search.set('queue', params.queue);
+  if (params.agent != null && params.agent !== '') search.set('agent', String(params.agent));
+  if (params.queue != null && params.queue !== '') search.set('queue', String(params.queue));
   const query = search.toString();
   const url = new URL(BASE_URL);
   url.search = query;
