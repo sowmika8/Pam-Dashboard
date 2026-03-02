@@ -81,34 +81,65 @@ const DashboardHome = () => {
     }
   }, []);
 
-  // Fetch agent status: use get_agent_events, take latest per agent, count by current_status_name
+  // Normalize Connect status so "On Call" and related states (Customer, Contact, Connected, Ringing, etc.) count correctly
+  const normalizeStatus = (raw) => {
+    if (raw != null && typeof raw !== 'string') raw = String(raw);
+    if (!raw || typeof raw !== 'string') return 'Offline';
+    const name = raw.trim();
+    const lower = name.toLowerCase();
+    if (lower.includes('available')) return 'Available';
+    if (lower.includes('call') || lower === 'customer' || lower === 'contact' ||
+        lower.includes('connect') || lower.includes('ringing') || lower.includes('incoming') ||
+        lower.includes('dialing')) return 'On Call';
+    if (lower.includes('break')) return 'Break';
+    if (lower.includes('acw') || lower.includes('after call')) return 'After Call Work';
+    if (lower.includes('offline')) return 'Offline';
+    return name || 'Offline';
+  };
+
+  // Get raw status from event – API may use current_status_name, status, agent_status_name, etc.
+  const getEventStatus = (e) => {
+    const raw = (e.current_status_name ?? e.agent_status_name ?? e.status ?? e.agent_status ?? e.status_name ?? e.state ?? '').trim();
+    if (raw) return normalizeStatus(raw);
+    // Fallback: event_type (e.g. CONNECTED, RINGING) can mean On Call
+    const et = (e.event_type ?? e.type ?? '').toString().toUpperCase();
+    if (['CONNECTED', 'RINGING', 'INCOMING', 'DIALING', 'CUSTOMER', 'CONTACT'].includes(et)) return 'On Call';
+    return 'Offline';
+  };
+
+  const parseTs = (v) => {
+    if (v == null || v === '') return 0;
+    if (typeof v === 'number' && !isNaN(v)) return v;
+    const d = new Date(v);
+    return isNaN(d.getTime()) ? 0 : d.getTime();
+  };
+
+  // Fetch agent status: use get_agent_events, take latest per agent, count by normalized status
   const fetchAgentStatus = useCallback(async () => {
     try {
       const today = toApiDate(new Date());
-      const result = await apiFetch('get_agent_events', { start_date: today, end_date: today, limit: 500 });
+      const t = Date.now();
+      const result = await apiFetch('get_agent_events', { start_date: today, end_date: today, limit: 500, _t: t });
       const rawList = result.data ?? result.events ?? (Array.isArray(result) ? result : []);
       if (!Array.isArray(rawList) || rawList.length === 0) {
         setAgentStatusData({ total: 0, available: 0, on_call: 0, break: 0, offline: 0, acw: 0 });
         return;
       }
-      // Latest event per agent (by event_time)
+      // Latest event per agent (newest timestamp so On Call updates correctly)
       const byAgent = {};
       rawList.forEach((e) => {
-        const un = e.agent_username || e.agent_name || '';
+        const un = (e.agent_username || e.agent_name || '').trim();
         if (!un) return;
-        if (!byAgent[un] || (e.event_time && (!byAgent[un].event_time || e.event_time > byAgent[un].event_time))) {
-          byAgent[un] = e;
-        }
+        const ts = parseTs(e.event_time || e.event_timestamp || e.timestamp);
+        const prev = byAgent[un];
+        const prevTs = prev ? parseTs(prev.event_time || prev.event_timestamp || prev.timestamp) : 0;
+        if (!prev || ts > prevTs) byAgent[un] = e;
       });
       const statusCounts = { Available: 0, 'On Call': 0, Break: 0, Offline: 0, ACW: 0, 'After Call Work': 0 };
       Object.values(byAgent).forEach((e) => {
-        const name = (e.current_status_name || e.status || 'Offline').trim();
+        const name = getEventStatus(e);
         if (name in statusCounts) statusCounts[name]++;
-        else if (name.toLowerCase().includes('available')) statusCounts['Available']++;
-        else if (name.toLowerCase().includes('call')) statusCounts['On Call']++;
-        else if (name.toLowerCase().includes('break')) statusCounts['Break']++;
-        else if (name.toLowerCase().includes('offline')) statusCounts['Offline']++;
-        else if (name.toLowerCase().includes('acw') || name.toLowerCase().includes('after')) statusCounts['ACW']++;
+        else if (name === 'After Call Work') statusCounts['ACW']++;
         else statusCounts['Offline']++;
       });
       const total = Object.keys(byAgent).length;
@@ -127,15 +158,27 @@ const DashboardHome = () => {
     }
   }, []);
 
-  // Initial fetch and 30-second polling
+  // Initial fetch and 10-second polling so Agent Status Summary (e.g. On Call) stays current
   useEffect(() => {
     fetchLiveData();
     fetchAgentStatus();
     const interval = setInterval(() => {
       fetchLiveData();
       fetchAgentStatus();
-    }, 30000); // Refresh every 30 seconds
+    }, 10000);
     return () => clearInterval(interval);
+  }, [fetchLiveData, fetchAgentStatus]);
+
+  // Refetch when tab becomes visible so On Call and other counts update
+  useEffect(() => {
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') {
+        fetchLiveData();
+        fetchAgentStatus();
+      }
+    };
+    document.addEventListener('visibilitychange', onFocus);
+    return () => document.removeEventListener('visibilitychange', onFocus);
   }, [fetchLiveData, fetchAgentStatus]);
 
   // Format seconds to HH:MM:SS
@@ -399,7 +442,16 @@ const DashboardHome = () => {
 
       {/* Section B: Agent Status Summary */}
       <div className="bg-white rounded-xl shadow-sm p-6 border border-gray-200">
-        <h3 className="text-lg font-bold text-gray-900 mb-4">Agent Status Summary</h3>
+        <div className="flex items-center justify-between gap-2 mb-4">
+          <h3 className="text-lg font-bold text-gray-900">Agent Status Summary</h3>
+          <button
+            type="button"
+            onClick={() => { fetchAgentStatus(); }}
+            className="flex-shrink-0 px-3 py-1.5 text-sm font-medium text-[#1E3A5F] bg-gray-100 hover:bg-gray-200 rounded border border-gray-300"
+          >
+            Refresh
+          </button>
+        </div>
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
           {statusCards.map((card, idx) => (
             <div

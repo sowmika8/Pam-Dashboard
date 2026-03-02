@@ -33,6 +33,7 @@ export function getApiUrl(action, params = {}) {
   if (params.limit != null) search.set('limit', String(params.limit));
   if (params.agent != null && params.agent !== '') search.set('agent', String(params.agent));
   if (params.queue != null && params.queue !== '') search.set('queue', String(params.queue));
+  if (params._t != null) search.set('_t', String(params._t));
   const query = search.toString();
   const url = new URL(BASE_URL);
   url.search = query;

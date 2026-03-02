@@ -81,7 +81,7 @@ export function normalizeCallSummaryToDataRows(rows) {
     if (q.includes('password')) rec.password_reset += received;
     else if (q.includes('basic') || q.includes('standard')) {
       rec.standard += received;
-      rec.airos += received;
+      // AIROS kept empty – do not take/populate that data
     } else {
       rec.standard += received;
     }
