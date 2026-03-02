@@ -32,8 +32,15 @@ const inRange = (dateStr, fromKey, toKey) => {
 
 const THRESHOLD_UNRESOLVED = 1400;
 
+// Table columns match PW Reset list: PW Reset Running Total, Password Reset Requests, WellSky PW Resets, WellSky Rehab PW Resets, AD PW Resets, TigerConnect PW Resets, Other PW Resets
+const getPwRunningTotal = (dailyPwResets) => {
+  let running = 0;
+  return dailyPwResets.map((n) => (running += n));
+};
+
 // Build CSV from filtered table data and trigger download (Excel-compatible)
 const exportTableToCSV = (filteredData, kpisData, dateRangeLabel) => {
+  const pwRunningTotal = getPwRunningTotal(filteredData.dailyPwResets);
   const headers = [
     'Date',
     'Incidents Opened',
@@ -41,9 +48,13 @@ const exportTableToCSV = (filteredData, kpisData, dateRangeLabel) => {
     'Incidents Unresolved',
     'Status',
     'Interactions',
-    'Password Resets',
-    'AD PW Resets',
+    'PW Reset Running Total',
+    'Password Reset Requests',
     'WellSky PW Resets',
+    'WellSky Rehab PW Resets',
+    'AD PW Resets',
+    'TigerConnect PW Resets',
+    'Other PW Resets',
   ];
   const escape = (v) => {
     const s = String(v ?? '');
@@ -60,9 +71,13 @@ const exportTableToCSV = (filteredData, kpisData, dateRangeLabel) => {
       unresolved,
       status,
       filteredData.interactions[i],
-      filteredData.dailyPwResets[i],
+      pwRunningTotal[i],
+      filteredData.pw_reset_requests[i],
+      filteredData.wellsky_pw[i],
+      filteredData.wellsky_rehab_pw[i],
       filteredData.ad_pw[i],
-      filteredData.wellskyTotal[i],
+      filteredData.tigerconnect_pw[i],
+      filteredData.other_pw[i],
     ].map(escape);
   });
   const totalRow = [
@@ -72,9 +87,13 @@ const exportTableToCSV = (filteredData, kpisData, dateRangeLabel) => {
     kpisData.totalUnresolved,
     kpisData.totalUnresolved > 200 ? 'High' : kpisData.totalUnresolved >= 100 ? 'Medium' : 'Low',
     kpisData.totalInteractions,
-    kpisData.totalPwResets,
+    sum(filteredData.dailyPwResets),
+    sum(filteredData.pw_reset_requests),
+    sum(filteredData.wellsky_pw),
+    sum(filteredData.wellsky_rehab_pw),
     sum(filteredData.ad_pw),
-    sum(filteredData.wellskyTotal),
+    sum(filteredData.tigerconnect_pw),
+    sum(filteredData.other_pw),
   ].map(escape);
   const csv = [headers.join(','), ...rows.map((r) => r.join(',')), totalRow.join(',')].join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -473,33 +492,44 @@ const IncidentsPage = () => {
               <th className="text-right py-3 px-3 font-semibold text-[#1E3A5F]">Incidents Unresolved</th>
               <th className="text-right py-3 px-3 font-semibold text-[#1E3A5F]">Status</th>
               <th className="text-right py-3 px-3 font-semibold text-[#1E3A5F]">Interactions</th>
-              <th className="text-right py-3 px-3 font-semibold text-[#1E3A5F]">Password Resets</th>
-              <th className="text-right py-3 px-3 font-semibold text-[#1E3A5F]">AD PW Resets</th>
+              <th className="text-right py-3 px-3 font-semibold text-[#1E3A5F]">PW Reset Running Total</th>
+              <th className="text-right py-3 px-3 font-semibold text-[#1E3A5F]">Password Reset Requests</th>
               <th className="text-right py-3 px-3 font-semibold text-[#1E3A5F]">WellSky PW Resets</th>
+              <th className="text-right py-3 px-3 font-semibold text-[#1E3A5F]">WellSky Rehab PW Resets</th>
+              <th className="text-right py-3 px-3 font-semibold text-[#1E3A5F]">AD PW Resets</th>
+              <th className="text-right py-3 px-3 font-semibold text-[#1E3A5F]">TigerConnect PW Resets</th>
+              <th className="text-right py-3 px-3 font-semibold text-[#1E3A5F]">Other PW Resets</th>
             </tr>
           </thead>
           <tbody>
-            {filtered.dates.map((date, i) => {
-              const unresolved = filtered.incidents_opened[i] - filtered.incidents_resolved[i];
-              const badge = rowBadge(unresolved);
-              return (
-                <tr key={date + i} className="border-b hover:bg-gray-50">
-                  <td className="py-2 px-3 text-left font-medium">{date}</td>
-                  <td className="py-2 px-3 text-right">{filtered.incidents_opened[i]}</td>
-                  <td className="py-2 px-3 text-right">{filtered.incidents_resolved[i]}</td>
-                  <td className="py-2 px-3 text-right">{unresolved}</td>
-                  <td className="py-2 px-3 text-right">
-                    <span className={`inline-block px-2 py-0.5 rounded text-xs font-semibold uppercase ${badge.className}`}>
-                      {badge.label}
-                    </span>
-                  </td>
-                  <td className="py-2 px-3 text-right">{filtered.interactions[i]}</td>
-                  <td className="py-2 px-3 text-right">{filtered.dailyPwResets[i]}</td>
-                  <td className="py-2 px-3 text-right">{filtered.ad_pw[i]}</td>
-                  <td className="py-2 px-3 text-right">{filtered.wellskyTotal[i]}</td>
-                </tr>
-              );
-            })}
+            {(() => {
+              const pwRunningTotal = getPwRunningTotal(filtered.dailyPwResets);
+              return filtered.dates.map((date, i) => {
+                const unresolved = filtered.incidents_opened[i] - filtered.incidents_resolved[i];
+                const badge = rowBadge(unresolved);
+                return (
+                  <tr key={date + i} className="border-b hover:bg-gray-50">
+                    <td className="py-2 px-3 text-left font-medium">{date}</td>
+                    <td className="py-2 px-3 text-right">{filtered.incidents_opened[i]}</td>
+                    <td className="py-2 px-3 text-right">{filtered.incidents_resolved[i]}</td>
+                    <td className="py-2 px-3 text-right">{unresolved}</td>
+                    <td className="py-2 px-3 text-right">
+                      <span className={`inline-block px-2 py-0.5 rounded text-xs font-semibold uppercase ${badge.className}`}>
+                        {badge.label}
+                      </span>
+                    </td>
+                    <td className="py-2 px-3 text-right">{filtered.interactions[i]}</td>
+                    <td className="py-2 px-3 text-right">{pwRunningTotal[i]}</td>
+                    <td className="py-2 px-3 text-right">{filtered.pw_reset_requests[i]}</td>
+                    <td className="py-2 px-3 text-right">{filtered.wellsky_pw[i]}</td>
+                    <td className="py-2 px-3 text-right">{filtered.wellsky_rehab_pw[i]}</td>
+                    <td className="py-2 px-3 text-right">{filtered.ad_pw[i]}</td>
+                    <td className="py-2 px-3 text-right">{filtered.tigerconnect_pw[i]}</td>
+                    <td className="py-2 px-3 text-right">{filtered.other_pw[i]}</td>
+                  </tr>
+                );
+              });
+            })()}
           </tbody>
           <tfoot>
             <tr className="bg-gray-100 font-semibold">
@@ -514,8 +544,12 @@ const IncidentsPage = () => {
               </td>
               <td className="py-3 px-3 text-right">{kpis.totalInteractions.toLocaleString()}</td>
               <td className="py-3 px-3 text-right">{kpis.totalPwResets.toLocaleString()}</td>
+              <td className="py-3 px-3 text-right">{sum(filtered.pw_reset_requests).toLocaleString()}</td>
+              <td className="py-3 px-3 text-right">{sum(filtered.wellsky_pw).toLocaleString()}</td>
+              <td className="py-3 px-3 text-right">{sum(filtered.wellsky_rehab_pw).toLocaleString()}</td>
               <td className="py-3 px-3 text-right">{sum(filtered.ad_pw).toLocaleString()}</td>
-              <td className="py-3 px-3 text-right">{sum(filtered.wellskyTotal).toLocaleString()}</td>
+              <td className="py-3 px-3 text-right">{sum(filtered.tigerconnect_pw).toLocaleString()}</td>
+              <td className="py-3 px-3 text-right">{sum(filtered.other_pw).toLocaleString()}</td>
             </tr>
           </tfoot>
         </table>
