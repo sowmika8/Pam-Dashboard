@@ -1,14 +1,20 @@
 import React, { useState, useMemo } from 'react';
-import { Search, Download } from 'lucide-react';
+import { Search, Download, RefreshCw } from 'lucide-react';
 import { useAgentEventsData } from '@/hooks/useAgentEventsData';
 import { exportToCSV } from '@/utils/csvExport';
 
 const AgentsPage = () => {
-  const { data, isLoading, lastUpdate } = useAgentEventsData();
+  const { data, isLoading, lastUpdate, refetch } = useAgentEventsData();
   const [searchTerm, setSearchTerm] = useState('');
   const [teamFilter, setTeamFilter] = useState('All Teams');
   const [statusFilter, setStatusFilter] = useState('Total');
   const [sortConfig, setSortConfig] = useState({ key: 'calls', direction: 'desc' });
+  const [now, setNow] = useState(() => Date.now());
+
+  React.useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, []);
 
   const agents = useMemo(() => data?.data || [], [data?.data]);
   const totalAgents = data?.total_agents || 0;
@@ -30,7 +36,7 @@ const AgentsPage = () => {
     return agents.filter(agent => {
       const matchesSearch = searchTerm === '' ||
         agent.agent_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        agent.skills.some(skill => skill.toLowerCase().includes(searchTerm.toLowerCase()));
+        (Array.isArray(agent.skills) && agent.skills.some(skill => String(skill).toLowerCase().includes(searchTerm.toLowerCase())));
       
       const matchesTeam = teamFilter === 'All Teams' || agent.team === teamFilter;
       const matchesStatus = statusFilter === 'Total' || agent.status === statusFilter;
@@ -45,12 +51,6 @@ const AgentsPage = () => {
     sorted.sort((a, b) => {
       let aVal = a[sortConfig.key];
       let bVal = b[sortConfig.key];
-
-      // Handle different data types
-      if (sortConfig.key === 'aht') {
-        aVal = parseInt(aVal);
-        bVal = parseInt(bVal);
-      }
 
       if (aVal < bVal) return sortConfig.direction === 'asc' ? -1 : 1;
       if (aVal > bVal) return sortConfig.direction === 'asc' ? 1 : -1;
@@ -71,12 +71,8 @@ const AgentsPage = () => {
       'Agent Name': agent.agent_name,
       'Status': agent.status,
       'Team': agent.team,
-      'Skills': agent.skills.join(', '),
-      'Calls': agent.calls,
-      'AHT': agent.aht,
-      'FCR %': agent.fcr_percent,
-      'CSAT': agent.csat,
-      'Adherence %': agent.adherence
+      'Skills': (Array.isArray(agent.skills) ? agent.skills : []).join(', '),
+      'Calls': agent.calls
     }));
     exportToCSV(exportData, 'agent_performance');
   };
@@ -107,7 +103,17 @@ const AgentsPage = () => {
           <p className="text-sm text-gray-600 mt-1">{totalAgents} agents • {statusCounts.available} available</p>
         </div>
         <div className="flex items-center space-x-3">
-          <p className="text-xs text-gray-500">Updated {Math.floor((new Date() - lastUpdate) / 1000)}s ago</p>
+          <p className="text-xs text-gray-500">Updated {Math.max(0, Math.floor((now - lastUpdate) / 1000))}s ago</p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            disabled={isLoading}
+            className="px-3 py-2 border border-gray-300 text-gray-700 rounded-lg text-sm hover:bg-gray-50 flex items-center space-x-2 disabled:opacity-50"
+            title="Refresh status (e.g. On Call)"
+          >
+            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
           <button
             onClick={handleExport}
             className="px-4 py-2 bg-[#1976D2] text-white rounded-lg text-sm hover:bg-[#1565C0] flex items-center space-x-2"
@@ -177,18 +183,6 @@ const AgentsPage = () => {
                 <th onClick={() => handleSort('calls')} className="px-4 py-3 text-left text-xs font-medium cursor-pointer hover:bg-[#152B47]">
                   Calls {sortConfig.key === 'calls' && (sortConfig.direction === 'asc' ? '↑' : '↓')}
                 </th>
-                <th onClick={() => handleSort('aht')} className="px-4 py-3 text-left text-xs font-medium cursor-pointer hover:bg-[#152B47]">
-                  AHT {sortConfig.key === 'aht' && (sortConfig.direction === 'asc' ? '↑' : '↓')}
-                </th>
-                <th onClick={() => handleSort('fcr_percent')} className="px-4 py-3 text-left text-xs font-medium cursor-pointer hover:bg-[#152B47]">
-                  FCR % {sortConfig.key === 'fcr_percent' && (sortConfig.direction === 'asc' ? '↑' : '↓')}
-                </th>
-                <th onClick={() => handleSort('csat')} className="px-4 py-3 text-left text-xs font-medium cursor-pointer hover:bg-[#152B47]">
-                  CSAT {sortConfig.key === 'csat' && (sortConfig.direction === 'asc' ? '↑' : '↓')}
-                </th>
-                <th onClick={() => handleSort('adherence')} className="px-4 py-3 text-left text-xs font-medium cursor-pointer hover:bg-[#152B47]">
-                  Adherence {sortConfig.key === 'adherence' && (sortConfig.direction === 'asc' ? '↑' : '↓')}
-                </th>
               </tr>
             </thead>
             <tbody>
@@ -203,49 +197,19 @@ const AgentsPage = () => {
                   <td className="px-4 py-3 text-sm text-gray-700">{agent.team}</td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-1">
-                      {agent.skills.slice(0, 2).map((skill, i) => (
+                      {(Array.isArray(agent.skills) ? agent.skills : []).slice(0, 8).map((skill, i) => (
                         <span key={i} className="px-2 py-0.5 bg-blue-100 text-blue-800 rounded text-xs">
                           {skill}
                         </span>
                       ))}
-                      {agent.skills.length > 2 && (
+                      {Array.isArray(agent.skills) && agent.skills.length > 8 && (
                         <span className="px-2 py-0.5 bg-gray-100 text-gray-600 rounded text-xs">
-                          +{agent.skills.length - 2}
+                          +{agent.skills.length - 8}
                         </span>
                       )}
                     </div>
                   </td>
                   <td className="px-4 py-3 text-sm text-gray-700">{agent.calls}</td>
-                  <td className="px-4 py-3 text-sm text-gray-700">{agent.aht}</td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center space-x-2">
-                      <div className="flex-1 bg-gray-200 rounded-full h-2">
-                        <div
-                          className={`h-2 rounded-full ${
-                            agent.fcr_percent >= 70 ? 'bg-green-500' :
-                            agent.fcr_percent >= 50 ? 'bg-amber-500' : 'bg-red-500'
-                          }`}
-                          style={{ width: `${agent.fcr_percent}%` }}
-                        ></div>
-                      </div>
-                      <span className="text-xs text-gray-600 w-12">{agent.fcr_percent}%</span>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-sm text-gray-700">{agent.csat}</td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center space-x-2">
-                      <div className="flex-1 bg-gray-200 rounded-full h-2">
-                        <div
-                          className={`h-2 rounded-full ${
-                            agent.adherence >= 90 ? 'bg-green-500' :
-                            agent.adherence >= 80 ? 'bg-amber-500' : 'bg-red-500'
-                          }`}
-                          style={{ width: `${agent.adherence}%` }}
-                        ></div>
-                      </div>
-                      <span className="text-xs text-gray-600 w-12">{agent.adherence}%</span>
-                    </div>
-                  </td>
                 </tr>
               ))}
             </tbody>

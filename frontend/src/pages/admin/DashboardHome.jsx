@@ -26,15 +26,24 @@ const DashboardHome = () => {
   const [previousCallsHandled, setPreviousCallsHandled] = useState(null);
   const [lastDataChangeTime, setLastDataChangeTime] = useState(new Date());
 
+  const parseTs = (v) => {
+    if (v == null || v === '') return 0;
+    if (typeof v === 'number' && !isNaN(v)) return v;
+    const d = new Date(v);
+    return isNaN(d.getTime()) ? 0 : d.getTime();
+  };
+
   // Single fetch: callsummary (KPIs + queue table), agent_events (agent status), ctr (handled per agent). Same data as Manager/Agent views.
   const fetchLiveData = useCallback(async () => {
     try {
       setIsLoading(true);
       const today = toApiDate(new Date());
+      const t = Date.now();
+      const opts = { start_date: today, end_date: today, _t: t };
       const [callSummaryRes, agentEventsRes, ctrRes] = await Promise.all([
-        apiFetch('get_callsummary_kpi', { start_date: today, end_date: today, limit: 100 }),
-        apiFetch('get_agent_events', { start_date: today, end_date: today, limit: 500 }),
-        apiFetch('get_ctr_records', { start_date: today, end_date: today, limit: 1000 })
+        apiFetch('get_callsummary_kpi', { ...opts, limit: 100 }),
+        apiFetch('get_agent_events', { ...opts, limit: 500 }),
+        apiFetch('get_ctr_records', { ...opts, limit: 1000 })
       ]);
       const rows = callSummaryRes.data ?? [];
       let calls_received = 0, calls_handled = 0, abandoned_calls = 0;
@@ -77,34 +86,40 @@ const DashboardHome = () => {
         },
         ...callSummaryRes
       });
-      // Agent Performance: latest event per agent + handled count from CTR
+      // Agent Performance: latest event per agent (newest timestamp) so status/time/metrics update
       const eventList = agentEventsRes.data ?? [];
       const byAgent = {};
       eventList.forEach((e) => {
         const un = (e.agent_username || e.agent_name || '').trim();
         if (!un) return;
-        if (!byAgent[un] || (e.event_time && (!byAgent[un].event_time || e.event_time > byAgent[un].event_time))) {
-          byAgent[un] = e;
-        }
+        const ts = parseTs(e.event_time || e.event_timestamp || e.timestamp);
+        const prev = byAgent[un];
+        const prevTs = prev ? parseTs(prev.event_time || prev.event_timestamp || prev.timestamp) : 0;
+        if (!prev || ts > prevTs) byAgent[un] = e;
       });
       const ctrList = ctrRes.data ?? [];
       const handledByAgent = {};
+      const key = (un) => (un || '').trim().toLowerCase();
       ctrList.forEach((c) => {
-        const un = (c.agent_username || '').trim();
+        const un = (c.agent_username || c.agent_name || c.agent_id || '').trim();
         if (!un) return;
-        if (parseInt(c.is_handled, 10) === 1) handledByAgent[un] = (handledByAgent[un] || 0) + 1;
+        const k = key(un);
+        const handled = parseInt(c.is_handled, 10) === 1;
+        if (handled) {
+          handledByAgent[k] = (handledByAgent[k] || 0) + 1;
+        }
       });
       const agentList = Object.values(byAgent).map((e) => {
-        const name = e.agent_username || e.agent_name || '—';
+        const name = (e.agent_username || e.agent_name || '—').trim();
+        const nameKey = key(name);
         const status = (e.current_status_name || e.status || 'Offline').trim();
         const durationSec = parseInt(e.duration_in_status_seconds, 10) || 0;
         return {
-          name,
+          name: name || '—',
           status,
           statusColor: STATUS_COLOR_MAP[status] || 'gray',
           time: durationSec,
-          handled: handledByAgent[name] ?? 0,
-          missed: 0,
+          handled: handledByAgent[nameKey] ?? handledByAgent[name] ?? 0,
           breakOver15: status === 'Break' && durationSec > 900
         };
       });
@@ -132,11 +147,18 @@ const DashboardHome = () => {
     }
   }, [previousCallsHandled, lastDataChangeTime]);
 
-  // Refresh every 30s so Admin stays in sync with Manager (same interval as Manager dashboard)
   useEffect(() => {
     fetchLiveData();
-    const interval = setInterval(fetchLiveData, 30000);
+    const interval = setInterval(fetchLiveData, 10000);
     return () => clearInterval(interval);
+  }, [fetchLiveData]);
+
+  useEffect(() => {
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') fetchLiveData();
+    };
+    document.addEventListener('visibilitychange', onFocus);
+    return () => document.removeEventListener('visibilitychange', onFocus);
   }, [fetchLiveData]);
 
   const formatTime = (seconds) => {
@@ -404,12 +426,11 @@ const DashboardHome = () => {
               <th className="px-4 py-2 text-left text-xs font-medium">Status</th>
               <th className="px-4 py-2 text-left text-xs font-medium">Time in Status</th>
               <th className="px-4 py-2 text-left text-xs font-medium">Handled Today</th>
-              <th className="px-4 py-2 text-left text-xs font-medium">Missed Today</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-200 bg-white">
             {agentData.length === 0 && !isLoading && (
-              <tr><td colSpan="5" className="px-4 py-4 text-center text-sm text-gray-500">No agent data for today</td></tr>
+              <tr><td colSpan="4" className="px-4 py-4 text-center text-sm text-gray-500">No agent data for today</td></tr>
             )}
             {[...agentData].sort((a, b) => (b.breakOver15 ? 1 : 0) - (a.breakOver15 ? 1 : 0)).map((agent, idx) => (
               <tr
@@ -429,7 +450,6 @@ const DashboardHome = () => {
                   {agent.status === 'Offline' ? '--' : formatTime(agent.time)}
                 </td>
                 <td className="px-4 py-3 text-sm text-gray-700">{agent.handled}</td>
-                <td className="px-4 py-3 text-sm text-gray-700">{agent.missed}</td>
               </tr>
             ))}
           </tbody>
