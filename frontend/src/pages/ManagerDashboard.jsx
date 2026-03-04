@@ -2,13 +2,14 @@ import React, { useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import SharedHeader from '@/components/SharedHeader';
 import {
-  LayoutDashboard, Users, FileText, ChevronLeft, ChevronRight
+  LayoutDashboard, Users, FileText, ChevronLeft, ChevronRight, AlertTriangle
 } from 'lucide-react';
 
 // Import page components
 import DashboardHome from './manager/DashboardHome';
 import AgentsPage from './manager/AgentsPage';
 import ReportsPage from './manager/ReportsPage';
+import IncidentsPage from './admin/IncidentsPage';
 
 const ManagerDashboard = () => {
   const { user, role } = useAuth();
@@ -20,7 +21,8 @@ const ManagerDashboard = () => {
   const sidebarItems = [
     { id: 'dashboard', icon: LayoutDashboard, label: 'Dashboard' },
     { id: 'agents', icon: Users, label: 'Agents' },
-    { id: 'reports', icon: FileText, label: 'Reports' }
+    { id: 'reports', icon: FileText, label: 'Reports' },
+    { id: 'incidents', icon: AlertTriangle, label: 'Tickets' }
   ];
 
   const renderPage = () => {
@@ -31,6 +33,8 @@ const ManagerDashboard = () => {
         return <AgentsPage />;
       case 'reports':
         return <ReportsPage />;
+      case 'incidents':
+        return <IncidentsPage />;
       default:
         return <DashboardHome />;
     }

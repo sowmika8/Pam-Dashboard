@@ -2,22 +2,12 @@ import React, { useState, useMemo } from 'react';
 import { Download, X } from 'lucide-react';
 import { Bar, Chart } from 'react-chartjs-2';
 import '@/chartConfig';
+import { useServiceNowMetrics } from '@/hooks/useServiceNowMetrics';
 
-// Daily sample data (12/15–12/31) — will connect to API later
-const RAW_DATES = ['12/15', '12/16', '12/17', '12/18', '12/19', '12/20', '12/21', '12/22', '12/23', '12/24', '12/25', '12/26', '12/27', '12/28', '12/29', '12/30', '12/31'];
-const INCIDENTS_OPENED = [65, 55, 53, 50, 6, 5, 44, 50, 16, 3, 18, 24, 14, 43, 40, 35, 28];
-const INCIDENTS_RESOLVED = [40, 35, 42, 30, 5, 2, 53, 33, 31, 3, 16, 19, 10, 35, 29, 20, 15];
-const INTERACTIONS = [272, 273, 266, 254, 114, 118, 312, 303, 216, 80, 209, 113, 122, 288, 200, 180, 150];
-const PW_RESET_REQUESTS = [90, 65, 68, 59, 44, 52, 98, 95, 70, 38, 102, 18, 38, 87, 75, 60, 55];
-const WELLSKY_PW = [29, 20, 20, 26, 29, 29, 49, 32, 25, 22, 34, 8, 13, 29, 25, 18, 20];
-const WELLSKY_REHAB_PW = [1, 1, 3, 1, 0, 0, 2, 3, 0, 0, 2, 0, 1, 1, 0, 1, 0];
-const AD_PW = [60, 44, 45, 32, 15, 21, 47, 59, 45, 16, 65, 10, 24, 57, 50, 40, 35];
-const TIGERCONNECT_PW = [0, 0, 0, 0, 0, 2, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
-const OTHER_PW = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-
-const sum = (arr) => arr.reduce((a, b) => a + b, 0);
+const sum = (arr) => (Array.isArray(arr) ? arr.reduce((a, b) => a + b, 0) : 0);
 const sliceByIndex = (arr, indices) => {
-  const idx = indices ?? RAW_DATES.map((_, i) => i);
+  if (!Array.isArray(arr)) return [];
+  const idx = indices ?? arr.map((_, i) => i);
   return idx.map((i) => arr[i]);
 };
 
@@ -30,6 +20,26 @@ const inRange = (dateStr, fromKey, toKey) => {
   return k >= fromKey && k <= toKey;
 };
 
+/** Today as YYYY-MM-DD */
+const todayYYYYMMDD = () => {
+  const d = new Date();
+  return d.toISOString().slice(0, 10);
+};
+/** Date offset by days, as YYYY-MM-DD */
+const addDays = (dateStr, days) => {
+  const d = new Date(dateStr + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+/** MM/DD + year -> YYYY-MM-DD */
+const mmddToYYYYMMDD = (mmdd, year) => {
+  const [m, d] = String(mmdd).split('/').map(Number);
+  if (!m || !d) return todayYYYYMMDD();
+  const mm = String(m).padStart(2, '0');
+  const dd = String(d).padStart(2, '0');
+  return `${year}-${mm}-${dd}`;
+};
+
 const THRESHOLD_UNRESOLVED = 1400;
 
 // Table columns match PW Reset list: PW Reset Running Total, Password Reset Requests, WellSky PW Resets, WellSky Rehab PW Resets, AD PW Resets, TigerConnect PW Resets, Other PW Resets
@@ -40,7 +50,8 @@ const getPwRunningTotal = (dailyPwResets) => {
 
 // Build CSV from filtered table data and trigger download (Excel-compatible)
 const exportTableToCSV = (filteredData, kpisData, dateRangeLabel) => {
-  const pwRunningTotal = getPwRunningTotal(filteredData.dailyPwResets);
+  const hasApiPwRunning = Array.isArray(filteredData.pw_reset_running_total) && filteredData.pw_reset_running_total.length === filteredData.dates.length;
+  const pwRunningTotal = hasApiPwRunning ? filteredData.pw_reset_running_total : getPwRunningTotal(filteredData.dailyPwResets);
   const headers = [
     'Date',
     'Incidents Opened',
@@ -61,9 +72,11 @@ const exportTableToCSV = (filteredData, kpisData, dateRangeLabel) => {
     if (/[,"\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
     return s;
   };
+  const hasApiUnresolved = Array.isArray(filteredData.incidents_unresolved) && filteredData.incidents_unresolved.length === filteredData.dates.length;
+  const hasApiStatus = Array.isArray(filteredData.status) && filteredData.status.length === filteredData.dates.length;
   const rows = filteredData.dates.map((date, i) => {
-    const unresolved = filteredData.incidents_opened[i] - filteredData.incidents_resolved[i];
-    const status = unresolved > 200 ? 'High' : unresolved >= 100 ? 'Medium' : 'Low';
+    const unresolved = hasApiUnresolved ? filteredData.incidents_unresolved[i] : (filteredData.incidents_opened[i] - filteredData.incidents_resolved[i]);
+    const status = hasApiStatus && filteredData.status[i] ? String(filteredData.status[i]).toUpperCase() : (unresolved > 200 ? 'High' : unresolved >= 100 ? 'Medium' : 'Low');
     return [
       date,
       filteredData.incidents_opened[i],
@@ -113,13 +126,37 @@ const IncidentsPage = () => {
   const [appliedCustomFrom, setAppliedCustomFrom] = useState('12/15');
   const [appliedCustomTo, setAppliedCustomTo] = useState('12/31');
 
+  const { start_date: apiStartDate, end_date: apiEndDate } = useMemo(() => {
+    const today = todayYYYYMMDD();
+    const y = new Date().getFullYear();
+    if (dateRange === 'custom') {
+      return {
+        start_date: mmddToYYYYMMDD(appliedCustomFrom, y),
+        end_date: mmddToYYYYMMDD(appliedCustomTo, y),
+      };
+    }
+    if (dateRange === 'all') {
+      return { start_date: addDays(today, -365), end_date: today };
+    }
+    const days = Math.min(parseInt(dateRange, 10) || 7, 365);
+    return { start_date: addDays(today, -days), end_date: today };
+  }, [dateRange, appliedCustomFrom, appliedCustomTo]);
+
+  const { data: apiData, loading, error, lastUpdate, refetch } = useServiceNowMetrics({
+    start_date: apiStartDate,
+    end_date: apiEndDate,
+  });
+
+  const rawDates = apiData?.dates ?? [];
+  const n = rawDates.length;
+
   const indices = useMemo(() => {
-    const n = RAW_DATES.length;
+    if (n === 0) return null;
     if (dateRange === 'custom') {
       const fromKey = parseDateKey(appliedCustomFrom);
       const toKey = parseDateKey(appliedCustomTo);
       const out = [];
-      RAW_DATES.forEach((d, i) => {
+      rawDates.forEach((d, i) => {
         if (inRange(d, fromKey, toKey)) out.push(i);
       });
       return out.length ? out : null;
@@ -127,45 +164,53 @@ const IncidentsPage = () => {
     if (dateRange === 'all') return null;
     const k = Math.min(parseInt(dateRange, 10) || 7, n);
     return Array.from({ length: k }, (_, i) => n - 1 - i).reverse();
-  }, [dateRange, appliedCustomFrom, appliedCustomTo]);
+  }, [dateRange, appliedCustomFrom, appliedCustomTo, n, rawDates]);
 
   const filtered = useMemo(() => {
-    const idx = indices ?? RAW_DATES.map((_, i) => i);
-    const dates = sliceByIndex(RAW_DATES, idx);
-    const incidents_opened = sliceByIndex(INCIDENTS_OPENED, idx);
-    const incidents_resolved = sliceByIndex(INCIDENTS_RESOLVED, idx);
-    const interactions = sliceByIndex(INTERACTIONS, idx);
-    const pw_reset_requests = sliceByIndex(PW_RESET_REQUESTS, idx);
-    const wellsky_pw = sliceByIndex(WELLSKY_PW, idx);
-    const wellsky_rehab_pw = sliceByIndex(WELLSKY_REHAB_PW, idx);
-    const ad_pw = sliceByIndex(AD_PW, idx);
-    const tigerconnect_pw = sliceByIndex(TIGERCONNECT_PW, idx);
-    const other_pw = sliceByIndex(OTHER_PW, idx);
-    const dailyPwResets = idx.map((i) => WELLSKY_PW[i] + WELLSKY_REHAB_PW[i] + AD_PW[i] + TIGERCONNECT_PW[i] + OTHER_PW[i]);
-    const wellskyTotal = idx.map((i) => WELLSKY_PW[i] + WELLSKY_REHAB_PW[i]);
+    const idx = indices ?? rawDates.map((_, i) => i);
+    const dates = sliceByIndex(rawDates, idx);
+    const incidents_opened = sliceByIndex(apiData?.incidents_opened ?? [], idx);
+    const incidents_resolved = sliceByIndex(apiData?.incidents_resolved ?? [], idx);
+    const incidents_unresolved = sliceByIndex(apiData?.incidents_unresolved ?? [], idx);
+    const interactions = sliceByIndex(apiData?.interactions ?? [], idx);
+    const pw_reset_requests = sliceByIndex(apiData?.pw_reset_requests ?? [], idx);
+    const pw_reset_running_total = sliceByIndex(apiData?.pw_reset_running_total ?? [], idx);
+    const wellsky_pw = sliceByIndex(apiData?.wellsky_pw ?? [], idx);
+    const wellsky_rehab_pw = sliceByIndex(apiData?.wellsky_rehab_pw ?? [], idx);
+    const ad_pw = sliceByIndex(apiData?.ad_pw ?? [], idx);
+    const tigerconnect_pw = sliceByIndex(apiData?.tigerconnect_pw ?? [], idx);
+    const other_pw = sliceByIndex(apiData?.other_pw ?? [], idx);
+    const status = sliceByIndex(apiData?.status ?? [], idx);
+    const dailyPwResets = sliceByIndex(apiData?.dailyPwResets ?? [], idx);
+    const wellskyTotal = sliceByIndex(apiData?.wellskyTotal ?? [], idx);
     return {
       dates,
       incidents_opened,
       incidents_resolved,
+      incidents_unresolved,
       interactions,
       pw_reset_requests,
+      pw_reset_running_total,
       wellsky_pw,
       wellsky_rehab_pw,
       ad_pw,
       tigerconnect_pw,
       other_pw,
+      status,
       dailyPwResets,
       wellskyTotal,
     };
-  }, [indices]);
+  }, [indices, apiData, rawDates]);
 
   const kpis = useMemo(() => {
     const d = filtered;
-    const totalOpened = sum(d.incidents_opened);
-    const totalResolved = sum(d.incidents_resolved);
-    const totalUnresolved = totalOpened - totalResolved;
-    const totalInteractions = sum(d.interactions);
-    const totalPwResets = sum(d.dailyPwResets);
+    const summary = apiData?.summary;
+    const totalOpened = summary?.total_incidents_opened != null ? Number(summary.total_incidents_opened) : sum(d.incidents_opened);
+    const totalResolved = summary?.total_incidents_resolved != null ? Number(summary.total_incidents_resolved) : sum(d.incidents_resolved);
+    const totalUnresolved = summary?.total_incidents_unresolved != null ? Number(summary.total_incidents_unresolved) : totalOpened - totalResolved;
+    const totalInteractions = summary?.total_interactions != null ? Number(summary.total_interactions) : sum(d.interactions);
+    const totalPwResets = summary?.total_password_resets != null ? Number(summary.total_password_resets) : sum(d.dailyPwResets);
+    const pwResetRunningTotal = summary?.pw_reset_running_total != null ? Number(summary.pw_reset_running_total) : sum(d.dailyPwResets);
     const n = d.dates.length;
     const thisWeekN = Math.min(7, Math.floor(n / 2));
     const lastWeekN = n - thisWeekN;
@@ -191,13 +236,14 @@ const IncidentsPage = () => {
       totalUnresolved,
       totalInteractions,
       totalPwResets,
+      pwResetRunningTotal,
       trendOpened: trend(thisWeek.opened, lastWeek.opened),
       trendResolved: trend(thisWeek.resolved, lastWeek.resolved),
       trendUnresolved: trend(thisWeek.opened - thisWeek.resolved, lastWeek.opened - lastWeek.resolved),
       trendInteractions: trend(thisWeek.interactions, lastWeek.interactions),
       trendPw: trend(thisWeek.pw, lastWeek.pw),
     };
-  }, [filtered]);
+  }, [filtered, apiData?.summary]);
 
   const statusBadge = (totalUnresolved) => {
     if (totalUnresolved > 200) return { label: 'High', className: 'bg-red-100 text-red-800' };
@@ -208,6 +254,12 @@ const IncidentsPage = () => {
   const rowBadge = (unresolved) => {
     if (unresolved > 200) return { label: 'High', className: 'bg-red-100 text-red-800' };
     if (unresolved >= 100) return { label: 'Medium', className: 'bg-amber-100 text-amber-800' };
+    return { label: 'Low', className: 'bg-green-100 text-green-800' };
+  };
+  const apiStatusToBadge = (s) => {
+    const u = (s || '').toUpperCase();
+    if (u === 'HIGH') return { label: 'High', className: 'bg-red-100 text-red-800' };
+    if (u === 'MEDIUM') return { label: 'Medium', className: 'bg-amber-100 text-amber-800' };
     return { label: 'Low', className: 'bg-green-100 text-green-800' };
   };
 
@@ -285,12 +337,35 @@ const IncidentsPage = () => {
               </button>
             </>
           )}
-          <button className="px-4 py-2 bg-[#1E3A5F] text-white rounded-lg text-sm hover:bg-[#152B47] flex items-center gap-2">
+          <button type="button" onClick={handleExportTable} className="px-4 py-2 bg-[#1E3A5F] text-white rounded-lg text-sm hover:bg-[#152B47] flex items-center gap-2">
             <Download className="w-4 h-4" />
             <span>Export All Data</span>
           </button>
         </div>
       </div>
+
+      {/* Live data indicator */}
+      {apiData && (
+        <div className="flex items-center gap-4 text-xs text-gray-500">
+          <span>Last updated: {lastUpdate ? lastUpdate.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'}</span>
+          <span>Auto-refresh: 30s</span>
+        </div>
+      )}
+
+      {/* API Error Banner */}
+      {error && (
+        <div className="bg-red-50 border-l-4 border-l-red-500 p-4 rounded flex items-center justify-between gap-4">
+          <p className="text-sm text-red-800">Failed to load ServiceNow metrics: {error}</p>
+          <button type="button" onClick={() => refetch()} className="px-3 py-1.5 text-sm font-medium text-red-700 bg-red-100 hover:bg-red-200 rounded">Retry</button>
+        </div>
+      )}
+
+      {/* Loading */}
+      {loading && !apiData && (
+        <div className="bg-blue-50 border-l-4 border-l-[#1E3A5F] p-4 rounded">
+          <p className="text-sm text-[#1E3A5F]">Loading incident and password reset data…</p>
+        </div>
+      )}
 
       {/* Alert Banner */}
       {showAlertBanner && kpis.totalUnresolved > THRESHOLD_UNRESOLVED && (
@@ -349,7 +424,7 @@ const IncidentsPage = () => {
         <div className="bg-white rounded-xl shadow-sm p-4 border-l-4 border-l-[#1E3A5F]">
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">PW Reset Running Total</p>
           <div className="flex items-center gap-1 mt-1">
-            <span className="text-2xl font-bold text-[#1E3A5F]">{kpis.totalPwResets.toLocaleString()}</span>
+            <span className="text-2xl font-bold text-[#1E3A5F]">{(kpis.pwResetRunningTotal ?? kpis.totalPwResets).toLocaleString()}</span>
             {kpis.trendPw === 'up' && <span className="text-green-600 font-bold">↑</span>}
             {kpis.trendPw === 'down' && <span className="text-red-600 font-bold">↓</span>}
           </div>
@@ -504,9 +579,13 @@ const IncidentsPage = () => {
           <tbody>
             {(() => {
               const pwRunningTotal = getPwRunningTotal(filtered.dailyPwResets);
+              const hasApiUnresolved = Array.isArray(filtered.incidents_unresolved) && filtered.incidents_unresolved.length === filtered.dates.length;
+              const hasApiPwRunning = Array.isArray(filtered.pw_reset_running_total) && filtered.pw_reset_running_total.length === filtered.dates.length;
+              const hasApiStatus = Array.isArray(filtered.status) && filtered.status.length === filtered.dates.length;
               return filtered.dates.map((date, i) => {
-                const unresolved = filtered.incidents_opened[i] - filtered.incidents_resolved[i];
-                const badge = rowBadge(unresolved);
+                const unresolved = hasApiUnresolved ? filtered.incidents_unresolved[i] : (filtered.incidents_opened[i] - filtered.incidents_resolved[i]);
+                const badge = hasApiStatus && filtered.status[i] ? apiStatusToBadge(filtered.status[i]) : rowBadge(unresolved);
+                const pwRunning = hasApiPwRunning ? filtered.pw_reset_running_total[i] : pwRunningTotal[i];
                 return (
                   <tr key={date + i} className="border-b hover:bg-gray-50">
                     <td className="py-2 px-3 text-left font-medium">{date}</td>
@@ -519,7 +598,7 @@ const IncidentsPage = () => {
                       </span>
                     </td>
                     <td className="py-2 px-3 text-right">{filtered.interactions[i]}</td>
-                    <td className="py-2 px-3 text-right">{pwRunningTotal[i]}</td>
+                    <td className="py-2 px-3 text-right">{pwRunning}</td>
                     <td className="py-2 px-3 text-right">{filtered.pw_reset_requests[i]}</td>
                     <td className="py-2 px-3 text-right">{filtered.wellsky_pw[i]}</td>
                     <td className="py-2 px-3 text-right">{filtered.wellsky_rehab_pw[i]}</td>
@@ -543,7 +622,7 @@ const IncidentsPage = () => {
                 </span>
               </td>
               <td className="py-3 px-3 text-right">{kpis.totalInteractions.toLocaleString()}</td>
-              <td className="py-3 px-3 text-right">{kpis.totalPwResets.toLocaleString()}</td>
+              <td className="py-3 px-3 text-right">{(kpis.pwResetRunningTotal ?? kpis.totalPwResets).toLocaleString()}</td>
               <td className="py-3 px-3 text-right">{sum(filtered.pw_reset_requests).toLocaleString()}</td>
               <td className="py-3 px-3 text-right">{sum(filtered.wellsky_pw).toLocaleString()}</td>
               <td className="py-3 px-3 text-right">{sum(filtered.wellsky_rehab_pw).toLocaleString()}</td>
